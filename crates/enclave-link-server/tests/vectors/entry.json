@@ -1,0 +1,14 @@
+{
+ "access_key": "c86f333a892f5c843110976fa146d16f06b3532218c552626257e3d13ce4813e",
+ "ad": "7a65726f656e636c617665207631206c696e6b2d656e747279647d262f6c2acff34b8c56130e7d0148754f5997a6e9555a536c4897d8450c2a",
+ "comment": "crypto §6.9.2. Draws: vk_main, server_fp, nonce. vault.zev here is SeededRandom(\"link-entry-header\"), 1299 bytes.",
+ "entry_key": "4196b7a6c89269b1bdc81f4f6fc8cced076f997eb44aac4c01bb8f47bcda24d3",
+ "entry_len": 1371,
+ "entry_sha256": "f2f5e17e91b96efec12bf87184b2f27162f9ac5a570f6a26456ad3762a55ba8f",
+ "lk": "6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b6c6b",
+ "nonce": "2d969e16fffee3f394beb36ad459fd18f51474fa8ecfc588",
+ "sealed": "2d969e16fffee3f394beb36ad459fd18f51474fa8ecfc588ca72754f4c8c8eb4790938a813931ecba57a814720fb9c7abeaf6211edd71ab975666c181f990b69845f81ed2635c23e",
+ "seed_utf8": "link-entry-vectors",
+ "server_fp": "647d262f6c2acff34b8c56130e7d0148754f5997a6e9555a536c4897d8450c2a",
+ "vk_main": "b0e3345019386041ed927f48def669dfecf0342ddb5b466dd140ce8d933799ab"
+}

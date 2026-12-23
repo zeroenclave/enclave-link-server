@@ -1,0 +1,5 @@
+# Fixed toolchain, so release builds are reproducible and new lints do not break CI.
+[toolchain]
+channel = "1.99.1"
+components = ["clippy", "rustfmt"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]

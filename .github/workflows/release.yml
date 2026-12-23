@@ -1,0 +1,170 @@
+name: Release
+
+# On a tag v1.2.3: build both musl binaries once, sign them and put them into a draft release, package
+# exactly these binaries into the multi-arch image, and publish the release only when the image is
+# pushed and signed. A prerelease (v1.2.3-rc1) gets only its own image tag and never becomes `latest`,
+# neither in the registry nor on GitHub, where install.sh looks.
+# Secrets: MINISIGN_SECRET_KEY (base64 of the minisign secret key file), MINISIGN_PASSWORD.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  binaries:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write      # provenance
+      attestations: write  # provenance
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: "1.99.1" # as in rust-toolchain.toml
+          targets: x86_64-unknown-linux-musl,aarch64-unknown-linux-musl
+      - name: Tag matches the crate version
+        run: |
+          v=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name=="enclave-link-server") | .version')
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != crate $v"; exit 1; }
+          # docker-compose.yml pulls the major tag, which has to exist after this release
+          c=$(sed -n 's|^ *image: ghcr.io/zeroenclave/enclave-link-server:||p' docker-compose.yml)
+          test "$c" = "${v%%.*}" || { echo "docker-compose.yml uses :$c, this release is $v"; exit 1; }
+      - name: The release can be signed, and install.sh knows the key
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          ! grep -q '^MINISIGN_PUBKEY="RWQ_REPLACE' install.sh || { echo "install.sh has no release key yet"; exit 1; }
+          test -n "$MINISIGN_SECRET_KEY" && test -n "$MINISIGN_PASSWORD" || { echo "the minisign secrets are missing"; exit 1; }
+      - run: cargo test --locked
+      - name: Install zig and cargo-zigbuild
+        run: |
+          python3 -m venv "$RUNNER_TEMP/zig" && "$RUNNER_TEMP/zig/bin/pip" install -q ziglang==0.13.0.post1
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+          cargo install cargo-zigbuild --locked --version 0.25.0
+      - name: Build (reproducible)
+        run: |
+          SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
+          export SOURCE_DATE_EPOCH
+          export RUSTFLAGS="--remap-path-prefix=$HOME=/build --remap-path-prefix=$PWD=/src"
+          cargo zigbuild --locked --release --target x86_64-unknown-linux-musl
+          cargo zigbuild --locked --release --target aarch64-unknown-linux-musl
+          mkdir -p dist
+          cp target/x86_64-unknown-linux-musl/release/enclave-link-server dist/enclave-link-server-x86_64-linux
+          cp target/aarch64-unknown-linux-musl/release/enclave-link-server dist/enclave-link-server-aarch64-linux
+          cp install.sh docker-compose.yml dist/
+          cd dist && sha256sum enclave-link-server-* install.sh docker-compose.yml > SHA256SUMS && cat SHA256SUMS
+      - name: SBOM
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/enclave-link-server.spdx.json
+      - name: Sign SHA256SUMS (minisign)
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq minisign
+          umask 077
+          echo "$MINISIGN_SECRET_KEY" | base64 -d > "$RUNNER_TEMP/minisign.key"
+          echo "$MINISIGN_PASSWORD" | minisign -S -s "$RUNNER_TEMP/minisign.key" -m dist/SHA256SUMS \
+            -t "enclave-link-server $GITHUB_REF_NAME"
+          rm -f "$RUNNER_TEMP/minisign.key"
+          # what users will do: with the key in install.sh, not the one that signed
+          key=$(sed -n 's/^MINISIGN_PUBKEY="\(.*\)"$/\1/p' install.sh)
+          minisign -Vm dist/SHA256SUMS -P "$key"
+      - name: Build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2.4.0
+        with:
+          subject-path: dist/enclave-link-server-*
+      - name: Draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # a draft left by a failed run is replaced, a published release never
+          case "$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft 2>/dev/null)" in
+            true) gh release delete "$GITHUB_REF_NAME" --yes ;;
+            false) echo "$GITHUB_REF_NAME is already published"; exit 1 ;;
+          esac
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: dist
+          path: dist/
+
+  image:
+    needs: binaries
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: dist
+          path: dist
+      - name: Binaries per TARGETARCH
+        run: |
+          cp dist/enclave-link-server-x86_64-linux dist/enclave-link-server-amd64
+          cp dist/enclave-link-server-aarch64-linux dist/enclave-link-server-arm64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
+        with:
+          images: ghcr.io/zeroenclave/enclave-link-server
+          flavor: |
+            latest=false
+          # For a prerelease the action reduces every semver pattern to the full version.
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+      - id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
+      - uses: sigstore/cosign-installer@398d4b0eeef1380460a10c8013a76f728fb906ac # v3.9.1
+      - name: Sign the image (cosign, keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          cosign sign --yes "ghcr.io/zeroenclave/enclave-link-server@${DIGEST}"
+
+  publish:
+    needs: image
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          case "$GITHUB_REF_NAME" in
+            *-*) gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease --latest=false ;;
+            *) gh release edit "$GITHUB_REF_NAME" --draft=false --prerelease=false --latest ;;
+          esac

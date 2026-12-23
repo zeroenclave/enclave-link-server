@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/enclave-link-server"]
+
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-only"
+rust-version = "1.88"
+
+# Argon2 (64 MiB) and the random fill are too slow unoptimised for the tests.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+[profile.dev.package.rand_chacha]
+opt-level = 3
+[profile.dev.package.chacha20]
+opt-level = 3

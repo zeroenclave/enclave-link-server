@@ -1,0 +1,84 @@
+# Enclave Link Server with Docker Compose.
+#
+#   docker compose up -d
+#
+# Then open https://<IPv4 address of this host>:8443 on your local network and set the password.
+# Updates: docker compose pull && docker compose up -d
+
+services:
+  enclave-link-server:
+    image: ghcr.io/zeroenclave/enclave-link-server:1
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp
+    volumes:
+      - data:/data
+      # A directory of your choice instead, e.g. on another disk (the containers grow to many GB). It
+      # must belong to user 65532:  mkdir -p data && sudo chown 65532:65532 data
+      # - ./data:/data
+    # Everything can be set on the admin page. Setting it here fixes it:
+    # environment:
+    #   ELS_PUBLIC_URL: "https://link.example.org"   # domain for syncing from outside
+    #   ELS_ADMIN_FROM: "lan"                        # who can open the admin page: lan | any
+    ports:
+      - "443:443"     # sync of the devices; the only port to forward in the router
+      - "8443:8443"   # admin page, do not forward
+    # 443 already taken on this host? Use another number on BOTH sides and tell the server, so the QR
+    # code names the right port:  ports: ["8444:8444", "8443:8443"]  and  ELS_SYNC_PORT: "8444"
+
+volumes:
+  data:
+
+# ---------------------------------------------------------------------------------------
+# With your own reverse proxy: upstream https://<this host>:443, skip the verification of the
+# self-signed certificate, pass X-Forwarded-For, allow request bodies of 10 MB. Then switch on
+# "Reverse proxy in front" on the admin page and enter the IP of the proxy. If the proxy runs in this
+# Compose project, drop "443:443" above.
+#
+# Caddy:
+#
+#    link.example.org {
+#        reverse_proxy https://enclave-link-server:443 {
+#            transport http {
+#                tls_insecure_skip_verify
+#            }
+#        }
+#    }
+#
+# nginx:
+#
+#    location / {
+#        proxy_pass https://192.168.1.10:443;
+#        proxy_set_header Host $host;
+#        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+#        client_max_body_size 10m;
+#    }
+#
+# Traefik (labels; static option --serversTransport.insecureSkipVerify=true):
+#
+#    labels:
+#      - traefik.enable=true
+#      - traefik.http.routers.els.rule=Host(`link.example.org`)
+#      - traefik.http.routers.els.entrypoints=websecure
+#      - traefik.http.routers.els.tls.certresolver=letsencrypt
+#      - traefik.http.services.els.loadbalancer.server.port=443
+#      - traefik.http.services.els.loadbalancer.server.scheme=https
+#
+# Cloudflare Tunnel (no port forwarding): route link.example.org to https://enclave-link-server:443
+# with "No TLS Verify" in the Cloudflare dashboard, then add this service:
+#
+#  cloudflared:
+#    image: cloudflare/cloudflared:latest
+#    restart: unless-stopped
+#    read_only: true
+#    cap_drop: [ALL]
+#    security_opt:
+#      - no-new-privileges:true
+#    command: tunnel --no-autoupdate run
+#    environment:
+#      TUNNEL_TOKEN: "<token from the Cloudflare dashboard>"
+#    depends_on: [enclave-link-server]

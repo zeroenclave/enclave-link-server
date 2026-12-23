@@ -1,0 +1,44 @@
+[package]
+name = "enclave-link-server"
+version = "1.0.0"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+argon2 = "0.6.0"
+aws-lc-rs = { version = "1.19.0", default-features = false }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "json", "query"] }
+fs4 = "1.1.1"
+futures-util = { version = "0.3.34", default-features = false }
+getrandom = "0.4.4"
+hex = "0.4.3"
+hmac = "0.13.0"
+http-body-util = "0.1.5"
+hyper = { version = "1.13.1", features = ["http1", "server", "client"] }
+hyper-util = { version = "0.1.22", features = ["tokio", "server", "server-auto", "http1", "service"] }
+if-addrs = "0.16.0"
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
+rand_chacha = "0.10.0"
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem", "crypto"] }
+rpassword = "7.5.5"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12", "logging"] }
+rustls-acme = { version = "0.15.4", default-features = false, features = ["aws-lc-rs", "tokio", "tls12", "webpki-roots"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+tokio = { version = "1.54.2", features = ["rt-multi-thread", "macros", "net", "fs", "sync", "time", "signal", "io-util"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
+toml = "1.2.3"
+tower = "0.5.3"
+webpki-roots = "1.0.12"
+
+[dev-dependencies]
+chacha20poly1305 = "0.11.0"
+hkdf = "0.13.0"
+http-body-util = "0.1.5"
+tempfile = "3.27.0"
+tower = { version = "0.5.3", features = ["util"] }
